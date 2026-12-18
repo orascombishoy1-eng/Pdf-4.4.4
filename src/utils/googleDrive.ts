@@ -9,6 +9,7 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { DriveItem, SharedDrive } from '../types/crop';
 import { extractGoogleAccessToken } from './driveAuthHelpers';
+import { isLegacyKitKatEnvironment } from './kitkatCompat';
 
 export const DRIVE_SCOPES = [
   'https://www.googleapis.com/auth/drive.readonly',
@@ -24,6 +25,10 @@ function ensureFirebaseAuth(): { auth: ReturnType<typeof getAuth>; provider: Goo
     return { auth, provider };
   }
   if (firebaseInitFailed) {
+    throw new Error('Google Drive auth unavailable in this offline or legacy environment.');
+  }
+  if (typeof Proxy === 'undefined' || isLegacyKitKatEnvironment()) {
+    firebaseInitFailed = true;
     throw new Error('Google Drive auth unavailable in this offline or legacy environment.');
   }
   try {

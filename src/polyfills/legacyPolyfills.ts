@@ -714,6 +714,16 @@ if (typeof g.AbortController === 'undefined') {
   g.AbortController = PolyfillAbortController;
 }
 
+// ResizeObserver minimal fallback (Chrome 64+ / missing on KitKat Chromium 30)
+if (typeof g.ResizeObserver === 'undefined') {
+  class PolyfillResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  g.ResizeObserver = PolyfillResizeObserver;
+}
+
 // DOM helpers (Chrome 23-51+)
 if (typeof NodeList !== 'undefined' && typeof (NodeList.prototype as any).forEach !== 'function') {
   (NodeList.prototype as any).forEach = Array.prototype.forEach;
