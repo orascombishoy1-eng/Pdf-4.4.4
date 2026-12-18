@@ -1,9 +1,12 @@
 import legacy from '@vitejs/plugin-legacy';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
+import { createRequire } from 'module';
 import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+const require = createRequire(import.meta.url);
 
 const pdfLegacyWorkerSrc = path.resolve(
   import.meta.dirname,
@@ -102,18 +105,65 @@ export default defineConfig(() => {
                   );
                 }
 
-                // Inject pure ES5 script loaders before </body>
+                // Inject pure ES5 script loaders + visible loading state + on-screen error reporter
+                // (never leaves a silent white screen on Android 4.4.2 KitKat WebView)
                 const polyfillSrc = polyfillMatch ? polyfillMatch[1] : '';
                 const entrySrc = entryMatch ? entryMatch[1] : '';
+                const errorHandlerScript = `<script>
+      (function () {
+        if (typeof globalThis === 'undefined') {
+          window.globalThis = window;
+        }
+        function showKitKatError(title, detail) {
+          var root = document.getElementById('root');
+          if (!root) return;
+          root.innerHTML =
+            '<div style="padding:20px;font-family:sans-serif;direction:rtl;text-align:right;background:#0f172a;color:#f8fafc;min-height:100vh;box-sizing:border-box;">' +
+            '<h2 style="color:#f87171;font-size:18px;margin:0 0 10px 0;">' + title + '</h2>' +
+            '<p style="font-size:13px;color:#cbd5e1;margin:0 0 12px 0;">التقط صورة لهذه الشاشة وأرسلها لإصلاح المشكلة فوراً:</p>' +
+            '<pre style="white-space:pre-wrap;word-break:break-word;background:#1e293b;color:#fde68a;padding:12px;border-radius:8px;font-size:12px;direction:ltr;text-align:left;">' +
+            String(detail).replace(/</g, '&lt;').replace(/>/g, '&gt;') +
+            '</pre></div>';
+        }
+        window.__showKitKatError = showKitKatError;
+        window.onerror = function (msg, url, line, col, err) {
+          var info = (msg || 'Unknown error') + '\\n' + (url || '') + ':' + (line || 0) + ':' + (col || 0);
+          if (err && err.stack) info += '\\n' + err.stack;
+          showKitKatError('حدث خطأ أثناء تشغيل التطبيق', info);
+          return false;
+        };
+      })();
+    </script>`;
+
                 const loaderTags = [
+                  errorHandlerScript,
                   polyfillSrc ? `<script src="${polyfillSrc}"></script>` : '',
                   entrySrc
-                    ? `<script>System.import(${JSON.stringify(entrySrc)});</script>`
+                    ? `<script>
+      try {
+        if (typeof System === 'undefined' || typeof System.import !== 'function') {
+          window.__showKitKatError('تعذر تحميل محرك التشغيل', 'System.import غير متوفر في WebView');
+        } else {
+          var p = System.import(${JSON.stringify(entrySrc)});
+          if (p && typeof p.then === 'function') {
+            p.then(null, function (err) {
+              window.__showKitKatError('تعذر تشغيل التطبيق', (err && (err.stack || err.message)) || String(err));
+            });
+          }
+        }
+      } catch (err) {
+        window.__showKitKatError('خطأ عند بدء التشغيل', (err && (err.stack || err.message)) || String(err));
+      }
+    </script>`
                     : '',
                 ]
                   .filter(Boolean)
                   .join('\n    ');
 
+                html = html.replace(
+                  '<div id="root"></div>',
+                  '<div id="root"><div style="padding:40px 20px;text-align:center;font-family:sans-serif;background:#0f172a;color:#e2e8f0;min-height:100vh;box-sizing:border-box;"><div style="font-size:20px;font-weight:bold;margin-bottom:8px;">قَصّ ستوديو PDF</div><div style="font-size:14px;color:#94a3b8;">جاري التشغيل...</div></div></div>'
+                );
                 html = html.replace('</body>', `    ${loaderTags}\n  </body>`);
                 fs.writeFileSync(htmlPath, html, 'utf8');
 
@@ -126,6 +176,75 @@ export default defineConfig(() => {
                       fs.unlinkSync(path.resolve(assetsDir, file));
                     }
                   }
+                }
+
+                // Ensure EVERY JS file shipped in dist-kitkat (including Rolldown's
+                // polyfills-legacy runtime wrapper and pdf.worker.min.js) is strictly ES5.
+                const acorn = require('acorn');
+                const babel = require('@babel/core');
+                const babelPresetEnv = require('@babel/preset-env');
+
+                const jsTargets: string[] = [];
+                if (fs.existsSync(assetsDir)) {
+                  for (const file of fs.readdirSync(assetsDir)) {
+                    if (file.endsWith('.js')) {
+                      jsTargets.push(path.resolve(assetsDir, file));
+                    }
+                  }
+                }
+                const workerPath = path.resolve(distDir, 'pdf.worker.min.js');
+                if (fs.existsSync(workerPath)) {
+                  jsTargets.push(workerPath);
+                }
+
+                const workerShim =
+                  '(function(g){if(typeof g.globalThis==="undefined"){g.globalThis=g;}' +
+                  'if(typeof Object.assign!=="function"){Object.assign=function(t){t=Object(t);for(var i=1;i<arguments.length;i++){var s=arguments[i];if(s!=null){for(var k in s){if(Object.prototype.hasOwnProperty.call(s,k)){t[k]=s[k];}}}}return t;};}' +
+                  'if(typeof Math.trunc!=="function"){Math.trunc=function(x){var n=Number(x);return isNaN(n)?NaN:(n<0?Math.ceil(n):Math.floor(n));};}' +
+                  'if(typeof Array.prototype.includes!=="function"){Array.prototype.includes=function(v,s){for(var i=s||0;i<this.length;i++){if(this[i]===v)return true;}return false;};}' +
+                  '})(typeof self!=="undefined"?self:this);\n';
+
+                for (const targetFile of jsTargets) {
+                  let code = fs.readFileSync(targetFile, 'utf8');
+                  let isValidEs5 = true;
+                  try {
+                    acorn.parse(code, { ecmaVersion: 5, sourceType: 'script' });
+                  } catch {
+                    isValidEs5 = false;
+                  }
+
+                  if (!isValidEs5) {
+                    const transformed = babel.transformSync(code, {
+                      filename: path.basename(targetFile),
+                      babelrc: false,
+                      configFile: false,
+                      compact: true,
+                      comments: false,
+                      presets: [
+                        [
+                          babelPresetEnv,
+                          {
+                            targets: { chrome: '30', android: '4.4' },
+                            modules: false,
+                            bugfixes: false,
+                            loose: false,
+                          },
+                        ],
+                      ],
+                    });
+                    if (!transformed || !transformed.code) {
+                      throw new Error(`Babel ES5 transform failed for ${targetFile}`);
+                    }
+                    code = transformed.code;
+                  }
+
+                  if (targetFile === workerPath) {
+                    code = workerShim + code;
+                  }
+
+                  // Hard verification gate: throw if ANY non-ES5 syntax remains
+                  acorn.parse(code, { ecmaVersion: 5, sourceType: 'script' });
+                  fs.writeFileSync(targetFile, code, 'utf8');
                 }
               },
             },
@@ -245,6 +364,23 @@ export default defineConfig(() => {
     build: {
       outDir: outDirName,
       emptyOutDir: true,
+      // CRITICAL for Android 4.4.2 KitKat (Chromium 30):
+      // Vite 8 defaults to oxc minifier which rewrites @vitejs/plugin-legacy chunks back to ES2015
+      // (arrow functions, backticks, ??) causing immediate SyntaxError + white screen!
+      // Using terser with ecma: 5 guarantees 100% pure ES5 output.
+      minify: isKitKatBuild ? 'terser' : undefined,
+      terserOptions: isKitKatBuild
+        ? {
+            ecma: 5,
+            compress: {
+              ecma: 5,
+              arrows: false,
+            },
+            format: {
+              ecma: 5,
+            },
+          }
+        : undefined,
       // Prevent Vite 8's LightningCSS minifier from rewriting html[dir="rtl"] to :is(:lang(...))
       // or stripping vh/overflow/grid-gap fallbacks needed by Android 4.4.2 & 8.0 WebViews.
       cssMinify: false,

@@ -67,6 +67,16 @@ jobs:
             if (!fs.existsSync(path.join(distDir, 'pdf.worker.min.js'))) {
               throw new Error('Missing classic PDF.js legacy worker dist-kitkat/pdf.worker.min.js');
             }
+            const acorn = require('acorn');
+            const jsFiles = [
+              ...files.filter(f => f.endsWith('.js')).map(f => path.join(assetsDir, f)),
+              path.join(distDir, 'pdf.worker.min.js'),
+            ];
+            for (const fullPath of jsFiles) {
+              const code = fs.readFileSync(fullPath, 'utf8');
+              acorn.parse(code, { ecmaVersion: 5, sourceType: 'script' });
+              console.log('Verified STRICT acorn ES5 syntax:', fullPath);
+            }
             console.log('Android 4.4.2 KitKat / Chromium 30 compatibility check passed.');
           "
 
