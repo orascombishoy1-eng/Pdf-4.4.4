@@ -93,7 +93,7 @@ public class LocalAssetServer {
 
     private void handleClient(Socket socket) {
         try {
-            socket.setSoTimeout(10000);
+            socket.setSoTimeout(30000);
             BufferedReader reader = new BufferedReader(
                 new InputStreamReader(socket.getInputStream(), "US-ASCII")
             );
@@ -151,11 +151,18 @@ public class LocalAssetServer {
                 String headers = "HTTP/1.1 200 OK\r\n"
                     + "Content-Type: " + mime + "\r\n"
                     + "Content-Length: " + body.length + "\r\n"
+                    + "Access-Control-Allow-Origin: *\r\n"
                     + "Cache-Control: no-cache\r\n"
                     + "Connection: close\r\n\r\n";
                 out.write(headers.getBytes("US-ASCII"));
                 if (!"HEAD".equals(method)) {
-                    out.write(body);
+                    int offset = 0;
+                    int chunkSize = 32768;
+                    while (offset < body.length) {
+                        int len = Math.min(chunkSize, body.length - offset);
+                        out.write(body, offset, len);
+                        offset += len;
+                    }
                 }
                 out.flush();
             } finally {

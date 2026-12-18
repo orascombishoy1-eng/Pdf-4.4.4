@@ -97,39 +97,63 @@ export default defineConfig(() => {
                 html = html.replace(/<script\s+nomodule[\s\S]*?<\/script>\s*/gi, '');
                 // Remove PWA manifest link
                 html = html.replace(/<link\s+rel="manifest"[^>]*>\s*/gi, '');
-                // Normalize CSS link
+                // Normalize CSS link (relative path works on both http://127.0.0.1 and file:// fallback)
                 if (cssMatch) {
+                  const relCss = cssMatch[1].replace(/^\//, './');
                   html = html.replace(
                     cssMatch[0],
-                    `<link rel="stylesheet" href="${cssMatch[1]}">`
+                    `<link rel="stylesheet" href="${relCss}">`
                   );
                 }
 
-                // Inject pure ES5 script loaders + visible loading state + on-screen error reporter
-                // (never leaves a silent white screen on Android 4.4.2 KitKat WebView)
-                const polyfillSrc = polyfillMatch ? polyfillMatch[1] : '';
-                const entrySrc = entryMatch ? entryMatch[1] : '';
+                // Inject pure ES5 script loaders + visible loading state + non-overwriting error reporter
+                // (never hides the real error message from Android 4.4.2 KitKat WebView)
+                const polyfillSrc = polyfillMatch ? polyfillMatch[1].replace(/^\//, './') : '';
+                const entrySrc = entryMatch ? entryMatch[1].replace(/^\//, './') : '';
                 const errorHandlerScript = `<script>
       (function () {
         if (typeof globalThis === 'undefined') {
           window.globalThis = window;
         }
-        function showKitKatError(title, detail) {
+        window.__kitkatErrors = [];
+        window.__kitkatPolyfillStatus = 'pending';
+
+        function escapeHtml(s) {
+          return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        function renderKitKatErrors(title) {
           var root = document.getElementById('root');
           if (!root) return;
+          var envInfo =
+            'URL: ' + (window.location ? window.location.href : 'n/a') + '\\n' +
+            'Polyfill: ' + window.__kitkatPolyfillStatus + '\\n' +
+            'UA: ' + (navigator && navigator.userAgent ? navigator.userAgent : 'n/a') + '\\n' +
+            'System: ' + (typeof System) + ' / import: ' + (typeof System !== 'undefined' && System ? typeof System.import : 'n/a');
+          var body = window.__kitkatErrors.length > 0
+            ? window.__kitkatErrors.join('\\n---\\n') + '\\n\\n' + envInfo
+            : envInfo;
           root.innerHTML =
-            '<div style="padding:20px;font-family:sans-serif;direction:rtl;text-align:right;background:#0f172a;color:#f8fafc;min-height:100vh;box-sizing:border-box;">' +
-            '<h2 style="color:#f87171;font-size:18px;margin:0 0 10px 0;">' + title + '</h2>' +
-            '<p style="font-size:13px;color:#cbd5e1;margin:0 0 12px 0;">التقط صورة لهذه الشاشة وأرسلها لإصلاح المشكلة فوراً:</p>' +
-            '<pre style="white-space:pre-wrap;word-break:break-word;background:#1e293b;color:#fde68a;padding:12px;border-radius:8px;font-size:12px;direction:ltr;text-align:left;">' +
-            String(detail).replace(/</g, '&lt;').replace(/>/g, '&gt;') +
+            '<div style="padding:18px;font-family:sans-serif;direction:rtl;text-align:right;background:#0f172a;color:#f8fafc;min-height:100vh;box-sizing:border-box;">' +
+            '<h2 style="color:#f87171;font-size:18px;margin:0 0 8px 0;">' + escapeHtml(title) + '</h2>' +
+            '<p style="font-size:13px;color:#cbd5e1;margin:0 0 10px 0;">التقط صورة لهذه الشاشة وأرسلها لإصلاح المشكلة فوراً:</p>' +
+            '<pre style="white-space:pre-wrap;word-break:break-word;background:#1e293b;color:#fde68a;padding:12px;border-radius:8px;font-size:11px;line-height:1.45;direction:ltr;text-align:left;">' +
+            escapeHtml(body) +
             '</pre></div>';
         }
-        window.__showKitKatError = showKitKatError;
+
+        window.__showKitKatError = function (title, detail) {
+          if (detail) {
+            window.__kitkatErrors.push(String(detail));
+          }
+          renderKitKatErrors(title || 'حدث خطأ أثناء تشغيل التطبيق');
+        };
+
         window.onerror = function (msg, url, line, col, err) {
-          var info = (msg || 'Unknown error') + '\\n' + (url || '') + ':' + (line || 0) + ':' + (col || 0);
+          var info = (msg || 'Unknown error') + '\\n@ ' + (url || '') + ':' + (line || 0) + ':' + (col || 0);
           if (err && err.stack) info += '\\n' + err.stack;
-          showKitKatError('حدث خطأ أثناء تشغيل التطبيق', info);
+          window.__kitkatErrors.push(info);
+          renderKitKatErrors('حدث خطأ أثناء تشغيل التطبيق');
           return false;
         };
       })();
@@ -137,23 +161,36 @@ export default defineConfig(() => {
 
                 const loaderTags = [
                   errorHandlerScript,
-                  polyfillSrc ? `<script src="${polyfillSrc}"></script>` : '',
+                  polyfillSrc
+                    ? `<script src="${polyfillSrc}" onload="window.__kitkatPolyfillStatus='loaded'" onerror="window.__kitkatPolyfillStatus='load-error';window.__showKitKatError('تعذر تحميل ملف التشغيل','Failed to load ${polyfillSrc}')"></script>`
+                    : '',
                   entrySrc
                     ? `<script>
-      try {
+      (function () {
         if (typeof System === 'undefined' || typeof System.import !== 'function') {
-          window.__showKitKatError('تعذر تحميل محرك التشغيل', 'System.import غير متوفر في WebView');
-        } else {
+          var extra = 'System.import غير متوفر';
+          try {
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', ${JSON.stringify(polyfillSrc)}, false);
+            xhr.send(null);
+            extra += ' | XHR status=' + xhr.status + ' len=' + (xhr.responseText ? xhr.responseText.length : 0);
+          } catch (xe) {
+            extra += ' | XHR err=' + (xe && xe.message ? xe.message : String(xe));
+          }
+          window.__showKitKatError('تعذر تحميل محرك التشغيل', window.__kitkatErrors.length === 0 ? extra : '');
+          return;
+        }
+        try {
           var p = System.import(${JSON.stringify(entrySrc)});
           if (p && typeof p.then === 'function') {
             p.then(null, function (err) {
               window.__showKitKatError('تعذر تشغيل التطبيق', (err && (err.stack || err.message)) || String(err));
             });
           }
+        } catch (err) {
+          window.__showKitKatError('خطأ عند بدء التشغيل', (err && (err.stack || err.message)) || String(err));
         }
-      } catch (err) {
-        window.__showKitKatError('خطأ عند بدء التشغيل', (err && (err.stack || err.message)) || String(err));
-      }
+      })();
     </script>`
                     : '',
                 ]

@@ -10,9 +10,9 @@ import {
   isLegacyKitKatEnvironment,
 } from './kitkatCompat';
 
-// Classic non-module PDF.js legacy worker copied to root (/pdf.worker.min.js)
+// Classic non-module PDF.js legacy worker copied to root (./pdf.worker.min.js)
 // so Android 4.4.2 KitKat & Android 8.0 WebViews execute it reliably without ES module worker support.
-pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
+pdfjsLib.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
 
 export type PdfDocumentProxy = pdfjsLib.PDFDocumentProxy;
 export type PdfPageProxy = pdfjsLib.PDFPageProxy;
