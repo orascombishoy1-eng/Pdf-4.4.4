@@ -37,7 +37,9 @@ jobs:
           npm test
 
       - name: Build KitKat ES5/Chrome 30 web app & sync android-kitkat
-        run: npm run android:kitkat:sync
+        run: |
+          npm run android:kitkat:sync
+          rm -rf android-kitkat/app/src/main/assets/public/assets/aistudio
 
       - name: Verify Chrome 30 / Android 4.4.2 KitKat bundle compatibility
         run: |
@@ -86,19 +88,28 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Verify APK minSdk=19 and v1 JAR signature
+      - name: Verify APK minSdk=19, ZIP integrity, and API 19 v1 JAR signature
         run: |
-          APK=android-kitkat/app/build/outputs/apk/debug/app-debug.apk
+          SRC_APK=android-kitkat/app/build/outputs/apk/debug/app-debug.apk
+          OUT_APK=android-kitkat/app/build/outputs/apk/debug/PDF-Crop-Studio-KitKat-API19.apk
+          cp "$SRC_APK" "$OUT_APK"
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
           echo "Using build-tools: $BUILD_TOOLS"
-          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -E "package:|sdkVersion:|targetSdkVersion:"
-          "$BUILD_TOOLS/apksigner" verify --verbose "$APK" | grep -E "Verifies|Verified using v1|Verified using v2"
+          ls -lh "$OUT_APK"
+          sha256sum "$OUT_APK"
+          unzip -tq "$OUT_APK"
+          BADGING=$("$BUILD_TOOLS/aapt" dump badging "$OUT_APK")
+          echo "$BADGING" | grep -E "package:|sdkVersion:|targetSdkVersion:"
+          echo "$BADGING" | grep -q "sdkVersion:'19'" || (echo "ERROR: minSdk is NOT 19!" && exit 1)
+          VERIFY=$("$BUILD_TOOLS/apksigner" verify --min-sdk-version 19 --verbose "$OUT_APK")
+          echo "$VERIFY" | grep -E "Verifies|Verified using v1|Verified using v2"
+          echo "$VERIFY" | grep -q "Verified using v1 scheme (JAR signing): true" || (echo "ERROR: Missing v1 JAR signature required by Android 4.4.2 KitKat!" && exit 1)
 
       - name: Upload KitKat APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: PDF-Crop-Studio-Android-4.4-KitKat-APK
-          path: android-kitkat/app/build/outputs/apk/debug/app-debug.apk
+          path: android-kitkat/app/build/outputs/apk/debug/PDF-Crop-Studio-KitKat-API19.apk
           if-no-files-found: error
 
   build-apk:
@@ -162,9 +173,13 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
+      - name: Rename Android 7.0+ APK to avoid confusion with KitKat APK
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/PDF-Crop-Studio-Android8-API24.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
           name: PDF-Crop-Studio-Android-8-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/debug/PDF-Crop-Studio-Android8-API24.apk
           if-no-files-found: error
