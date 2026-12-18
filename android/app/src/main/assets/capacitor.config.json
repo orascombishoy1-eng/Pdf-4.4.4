@@ -1,0 +1,14 @@
+{
+	"appId": "com.pdfcropstudio.app",
+	"appName": "PDF Crop Studio",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	},
+	"android": {
+		"minWebViewVersion": 55,
+		"allowMixedContent": false,
+		"backgroundColor": "#0f172a",
+		"webContentsDebuggingEnabled": false
+	}
+}

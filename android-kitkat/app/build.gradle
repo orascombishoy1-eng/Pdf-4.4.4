@@ -1,0 +1,50 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace = "com.pdfcropstudio.kitkat"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId "com.pdfcropstudio.kitkat"
+        // Real target: Android 4.4.2 KitKat (API 19) for MT6582 / ZL10V2 tablets reporting spoofed Android 8.0
+        minSdk = 19
+        targetSdk = 28
+        versionCode 1
+        versionName "1.0-kitkat"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    signingConfigs {
+        debug {
+            // MANDATORY for Android 4.4.2 (API 19) - KitKat rejects APKs without JAR v1 signature!
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+        }
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled false
+        }
+    }
+
+    packagingOptions {
+        resources {
+            excludes += ['META-INF/LICENSE', 'META-INF/NOTICE', 'META-INF/*.kotlin_module']
+        }
+    }
+}
+
+// Intentionally ZERO dependencies: pure Android framework Activity + WebView
+// guarantees clean installation on Android 4.4.2 (API 19) without AndroidX / Capacitor blockers.
+dependencies {
+}

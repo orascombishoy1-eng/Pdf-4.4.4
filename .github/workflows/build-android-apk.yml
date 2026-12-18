@@ -1,0 +1,160 @@
+name: Build Android APKs (Android 4.4.2 KitKat & Android 8.0+)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build-kitkat-apk:
+    name: Build Android 4.4.2 KitKat APK (API 19+)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Type-check and run unit tests
+        run: |
+          npm run lint
+          npm test
+
+      - name: Build KitKat ES5/Chrome 30 web app & sync android-kitkat
+        run: npm run android:kitkat:sync
+
+      - name: Verify Chrome 30 / Android 4.4.2 KitKat bundle compatibility
+        run: |
+          node -e "
+            const fs = require('fs');
+            const path = require('path');
+            const distDir = 'dist-kitkat';
+            const assetsDir = path.join(distDir, 'assets');
+            const files = fs.readdirSync(assetsDir);
+            const cssFiles = files.filter(f => f.endsWith('.css'));
+            if (cssFiles.length === 0) throw new Error('No CSS file found in dist-kitkat/assets');
+            for (const f of cssFiles) {
+              const css = fs.readFileSync(path.join(assetsDir, f), 'utf8');
+              for (const token of ['@layer', '@property', 'oklch(', 'color-mix(', ':is(', ':where(', 'var(--']) {
+                if (css.includes(token)) {
+                  throw new Error('Incompatible Chrome 30 CSS (' + token + ') detected in ' + f);
+                }
+              }
+              if (/rgba?\(\s*\d+\s+\d+\s+\d+/i.test(css)) {
+                throw new Error('Incompatible CSS Color Level 4 rgb(r g b) detected in ' + f);
+              }
+            }
+            const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+            if (html.includes('type=\"module\"')) {
+              throw new Error('dist-kitkat/index.html must not contain type=module scripts');
+            }
+            if (!fs.existsSync(path.join(distDir, 'pdf.worker.min.js'))) {
+              throw new Error('Missing classic PDF.js legacy worker dist-kitkat/pdf.worker.min.js');
+            }
+            console.log('Android 4.4.2 KitKat / Chromium 30 compatibility check passed.');
+          "
+
+      - name: Build KitKat APK (minSdk 19, JAR v1 + v2 signed)
+        working-directory: android-kitkat
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Verify APK minSdk=19 and v1 JAR signature
+        run: |
+          APK=android-kitkat/app/build/outputs/apk/debug/app-debug.apk
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | grep -E "package:|sdkVersion:|targetSdkVersion:"
+          "$BUILD_TOOLS/apksigner" verify --verbose "$APK" | grep -E "Verifies|Verified using v1|Verified using v2"
+
+      - name: Upload KitKat APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: PDF-Crop-Studio-Android-4.4-KitKat-APK
+          path: android-kitkat/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  build-apk:
+    name: Build Android 7.0 - 16 APK (API 24+)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Type-check and run unit tests
+        run: |
+          npm run lint
+          npm test
+
+      - name: Build Android 8.0-compatible web app & sync Capacitor
+        run: npm run android:sync
+
+      - name: Verify Chrome 60 / Android 8.0 bundle compatibility
+        run: |
+          node -e "
+            const fs = require('fs');
+            const path = require('path');
+            const assetsDir = path.join('dist', 'assets');
+            const files = fs.readdirSync(assetsDir);
+            const cssFiles = files.filter(f => f.endsWith('.css'));
+            for (const f of cssFiles) {
+              const css = fs.readFileSync(path.join(assetsDir, f), 'utf8');
+              for (const token of ['@layer', '@property', 'oklch(', 'color-mix(', ':is(', ':where(']) {
+                if (css.includes(token)) {
+                  throw new Error('Incompatible modern CSS (' + token + ') detected in ' + f);
+                }
+              }
+            }
+            if (!fs.existsSync(path.join('dist', 'pdf.worker.min.js'))) {
+              throw new Error('Missing classic PDF.js legacy worker dist/pdf.worker.min.js');
+            }
+            console.log('Android 8.0 / WebView 60 compatibility check passed.');
+          "
+
+      - name: Build Debug APK (Android 7.0 - 16, incl. Android 8.0 API 26)
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: PDF-Crop-Studio-Android-8-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

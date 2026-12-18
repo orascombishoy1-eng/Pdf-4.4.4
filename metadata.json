@@ -1,0 +1,8 @@
+{
+  "name": "Remix ##8.0## 1_ASK_CHAT_FOR_THIS_PROGRAM (PDF_Crop_Studio) ####",
+  "description": "عارض ملفات PDF احترافي ونظام قص دقيق متعدد الأدوات مع إدارة النتائج والتكامل مع Google Drive.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
