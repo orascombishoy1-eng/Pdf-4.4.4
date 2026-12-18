@@ -265,6 +265,12 @@ export default defineConfig(() => {
                             modules: false,
                             bugfixes: false,
                             loose: false,
+                            // CRITICAL: Never rewrite `typeof` inside core-js polyfills!
+                            // Babel's `_typeof` helper returns "symbol" for core-js's own Symbol
+                            // wrapper objects, making core-js's `isObject(symbol)` return false and
+                            // crashing Android 4.4.2 KitKat (Chrome 30) with:
+                            // "TypeError: Incompatible receiver, Symbol required"
+                            exclude: ['@babel/plugin-transform-typeof-symbol'],
                           },
                         ],
                       ],
@@ -277,6 +283,19 @@ export default defineConfig(() => {
 
                   if (targetFile === workerPath) {
                     code = workerShim + code;
+                  }
+
+                  // Restore native `typeof` inside embedded core-js (pdfjs-dist) in index-legacy
+                  // without affecting React's `_typeof` checks for Symbol elements.
+                  if (path.basename(targetFile).startsWith('index-legacy-')) {
+                    code = code.replace(
+                      /"object"==_typeof\d*\((\w+)\)\?null!==\1:/g,
+                      '"object"==typeof $1?null!==$1:'
+                    );
+                    code = code.replace(
+                      /!Symbol\.sham&&"symbol"==_typeof\d*\(Symbol\.iterator\)/g,
+                      '!Symbol.sham&&"symbol"==typeof Symbol.iterator'
+                    );
                   }
 
                   // Hard verification gate: throw if ANY non-ES5 syntax remains

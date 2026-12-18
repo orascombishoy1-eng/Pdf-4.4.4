@@ -79,6 +79,40 @@ jobs:
               acorn.parse(code, { ecmaVersion: 5, sourceType: 'script' });
               console.log('Verified STRICT acorn ES5 syntax:', fullPath);
             }
+            const polyfillFile = files.find(f => f.startsWith('polyfills-legacy-') && f.endsWith('.js'));
+            if (!polyfillFile) throw new Error('Missing polyfills-legacy-*.js');
+            const polyfillCode = fs.readFileSync(path.join(assetsDir, polyfillFile), 'utf8');
+            if (polyfillCode.includes('@babel/helpers - typeof')) {
+              throw new Error('polyfills-legacy must not contain Babel _typeof helper (breaks core-js Symbol on Chrome 30)');
+            }
+            const vm = require('vm');
+            const sandbox = {
+              console, setTimeout, clearTimeout, setInterval, clearInterval,
+              location: { href: 'http://127.0.0.1:43361/index.html', origin: 'http://127.0.0.1:43361', protocol: 'http:', host: '127.0.0.1:43361', pathname: '/index.html', search: '', hash: '' },
+              navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 8.0; Note8 Build/KOT49H) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/30.0.0.0 Mobile Safari/537.36' },
+              document: {
+                baseURI: 'http://127.0.0.1:43361/index.html',
+                head: { appendChild: function(){} },
+                createElement: function(tag){ return { tagName: tag, setAttribute: function(){}, addEventListener: function(){}, appendChild: function(){} }; },
+                createTextNode: function(x){ return { data: x }; },
+                querySelector: function(){ return null; },
+                querySelectorAll: function(){ return []; },
+                getElementsByTagName: function(){ return []; },
+                addEventListener: function(){},
+                readyState: 'loading',
+              },
+              addEventListener: function(){}, removeEventListener: function(){},
+              HTMLElement: function(){}, Element: function(){}, Node: function(){},
+              XMLHttpRequest: function(){}, Event: function(){},
+            };
+            sandbox.window = sandbox; sandbox.self = sandbox;
+            const ctx = vm.createContext(sandbox);
+            vm.runInContext('Object.getOwnPropertySymbols = undefined; delete this.Symbol; delete this.WeakMap; delete this.Map; delete this.Set; delete this.Promise; delete this.Proxy; delete this.Reflect; delete this.globalThis; delete this.URL; delete this.URLSearchParams; delete this.fetch;', ctx);
+            vm.runInContext(polyfillCode, ctx, { filename: polyfillFile });
+            if (!sandbox.System || typeof sandbox.System.import !== 'function') {
+              throw new Error('System.import missing after running polyfills-legacy in Chrome 30 VM sandbox!');
+            }
+            console.log('Verified Chrome 30 VM execution (no Symbol/WeakMap/Map/Set/Promise): System.import OK');
             console.log('Android 4.4.2 KitKat / Chromium 30 compatibility check passed.');
           "
 
