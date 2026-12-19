@@ -247,6 +247,45 @@ if (typeof Array.prototype.at !== 'function') {
   });
 }
 
+// Array.prototype.fill (Chrome 45+)
+if (typeof Array.prototype.fill !== 'function') {
+  Object.defineProperty(Array.prototype, 'fill', {
+    value: function (value: any, start?: number, end?: number) {
+      const len = this.length >>> 0;
+      const s = (start as number) >> 0;
+      const e = end === undefined ? len : end >> 0;
+      let k = s < 0 ? Math.max(len + s, 0) : Math.min(s, len);
+      const finalIdx = e < 0 ? Math.max(len + e, 0) : Math.min(e, len);
+      while (k < finalIdx) {
+        this[k] = value;
+        k++;
+      }
+      return this;
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+
+// TypedArray.prototype.slice (Chrome 45+ / missing on KitKat Chromium 30)
+if (typeof Uint8Array !== 'undefined' && typeof (Uint8Array.prototype as any).slice !== 'function') {
+  Object.defineProperty(Uint8Array.prototype, 'slice', {
+    value: function (start?: number, end?: number) {
+      const len = this.length;
+      const s = start === undefined ? 0 : start < 0 ? Math.max(len + start, 0) : Math.min(start, len);
+      const e = end === undefined ? len : end < 0 ? Math.max(len + end, 0) : Math.min(end, len);
+      const outLen = Math.max(0, e - s);
+      const out = new Uint8Array(outLen);
+      for (let i = 0; i < outLen; i++) {
+        out[i] = this[s + i];
+      }
+      return out;
+    },
+    configurable: true,
+    writable: true,
+  });
+}
+
 // String.prototype.includes / startsWith / endsWith / repeat / padStart / padEnd (Chrome 41-57+)
 if (typeof String.prototype.includes !== 'function') {
   Object.defineProperty(String.prototype, 'includes', {

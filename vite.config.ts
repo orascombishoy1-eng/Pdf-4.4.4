@@ -234,11 +234,43 @@ export default defineConfig(() => {
                   jsTargets.push(workerPath);
                 }
 
+                const workerPolyfillRef = polyfillSrc ? JSON.stringify(polyfillSrc) : '';
                 const workerShim =
-                  '(function(g){if(typeof g.globalThis==="undefined"){g.globalThis=g;}' +
+                  '(function(g){' +
+                  'if(typeof g.globalThis==="undefined"){g.globalThis=g;}' +
+                  (workerPolyfillRef
+                    ? 'if(typeof g.document==="undefined"&&typeof g.importScripts==="function"&&(typeof g.Promise==="undefined"||typeof g.Map==="undefined"||typeof g.Set==="undefined"||typeof g.Symbol==="undefined"||typeof Array.prototype.keys!=="function")){try{g.importScripts(' +
+                      workerPolyfillRef +
+                      ');}catch(e){}}'
+                    : '') +
                   'if(typeof Object.assign!=="function"){Object.assign=function(t){t=Object(t);for(var i=1;i<arguments.length;i++){var s=arguments[i];if(s!=null){for(var k in s){if(Object.prototype.hasOwnProperty.call(s,k)){t[k]=s[k];}}}}return t;};}' +
+                  'if(typeof Object.hasOwn!=="function"){Object.hasOwn=function(o,p){return Object.prototype.hasOwnProperty.call(o,p);};}' +
+                  'if(typeof Object.values!=="function"){Object.values=function(o){var ks=Object.keys(o),r=[];for(var i=0;i<ks.length;i++){r.push(o[ks[i]]);}return r;};}' +
+                  'if(typeof Object.entries!=="function"){Object.entries=function(o){var ks=Object.keys(o),r=[];for(var i=0;i<ks.length;i++){r.push([ks[i],o[ks[i]]]);}return r;};}' +
+                  'if(typeof Number.isNaN!=="function"){Number.isNaN=function(v){return typeof v==="number"&&isNaN(v);};}' +
+                  'if(typeof Number.isFinite!=="function"){Number.isFinite=function(v){return typeof v==="number"&&isFinite(v);};}' +
+                  'if(typeof Number.isInteger!=="function"){Number.isInteger=function(v){return typeof v==="number"&&isFinite(v)&&Math.floor(v)===v;};}' +
                   'if(typeof Math.trunc!=="function"){Math.trunc=function(x){var n=Number(x);return isNaN(n)?NaN:(n<0?Math.ceil(n):Math.floor(n));};}' +
-                  'if(typeof Array.prototype.includes!=="function"){Array.prototype.includes=function(v,s){for(var i=s||0;i<this.length;i++){if(this[i]===v)return true;}return false;};}' +
+                  'if(typeof Math.sign!=="function"){Math.sign=function(x){var n=Number(x);return(n===0||isNaN(n))?n:(n>0?1:-1);};}' +
+                  'if(typeof Math.log2!=="function"){Math.log2=function(x){return Math.log(x)*Math.LOG2E;};}' +
+                  'if(typeof Math.hypot!=="function"){Math.hypot=function(){var y=0;for(var i=0;i<arguments.length;i++){var v=Number(arguments[i]);y+=v*v;}return Math.sqrt(y);};}' +
+                  'if(typeof Array.from!=="function"){Array.from=function(a,fn,ta){var o=[];if(a==null)return o;if(typeof a.length==="number"){for(var i=0;i<a.length;i++){o.push(fn?fn.call(ta,a[i],i):a[i]);}return o;}if(typeof a.next==="function"){var s,j=0;while(!(s=a.next()).done){o.push(fn?fn.call(ta,s.value,j):s.value);j++;}return o;}if(typeof a.forEach==="function"){var k=0;a.forEach(function(v){o.push(fn?fn.call(ta,v,k):v);k++;});return o;}return o;};}' +
+                  'if(typeof Array.prototype.includes!=="function"){Array.prototype.includes=function(v,s){var i=s||0;if(i<0)i=Math.max(this.length+i,0);for(;i<this.length;i++){if(this[i]===v||(this[i]!==this[i]&&v!==v))return true;}return false;};}' +
+                  'if(typeof Array.prototype.find!=="function"){Array.prototype.find=function(fn,ta){for(var i=0;i<this.length;i++){if(fn.call(ta,this[i],i,this))return this[i];}return undefined;};}' +
+                  'if(typeof Array.prototype.fill!=="function"){Array.prototype.fill=function(v,s,e){var l=this.length>>>0,st=s>>0,en=e===undefined?l:e>>0;st=st<0?Math.max(l+st,0):Math.min(st,l);en=en<0?Math.max(l+en,0):Math.min(en,l);for(;st<en;st++)this[st]=v;return this;};}' +
+                  'if(typeof Array.prototype.at!=="function"){Array.prototype.at=function(n){var l=this.length>>>0,i=Math.trunc(n)||0;if(i<0)i+=l;return(i<0||i>=l)?undefined:this[i];};}' +
+                  'if(typeof Array.prototype.flat!=="function"){Array.prototype.flat=function(d){var dep=d===undefined?1:d,o=[];(function fl(a,lv){for(var i=0;i<a.length;i++){if(Array.isArray(a[i])&&lv>0)fl(a[i],lv-1);else o.push(a[i]);}})(this,dep);return o;};}' +
+                  'if(typeof Array.prototype.keys!=="function"){Array.prototype.keys=function(){var a=this,i=0;return{next:function(){return i<a.length?{value:i++,done:false}:{value:undefined,done:true};}};};}' +
+                  'if(typeof Array.prototype.values!=="function"){Array.prototype.values=function(){var a=this,i=0;return{next:function(){return i<a.length?{value:a[i++],done:false}:{value:undefined,done:true};}};};}' +
+                  'if(typeof Array.prototype.entries!=="function"){Array.prototype.entries=function(){var a=this,i=0;return{next:function(){return i<a.length?{value:[i,a[i++]],done:false}:{value:undefined,done:true};}};};}' +
+                  'if(typeof String.prototype.startsWith!=="function"){String.prototype.startsWith=function(s,p){var st=String(this),se=String(s),pos=Math.max(0,p|0);return st.substring(pos,pos+se.length)===se;};}' +
+                  'if(typeof String.prototype.endsWith!=="function"){String.prototype.endsWith=function(s,l){var st=String(this),se=String(s),ln=l===undefined||l>st.length?st.length:l|0;return st.substring(ln-se.length,ln)===se;};}' +
+                  'if(typeof String.prototype.includes!=="function"){String.prototype.includes=function(s,p){return String(this).indexOf(String(s),p|0)!==-1;};}' +
+                  'if(typeof String.prototype.repeat!=="function"){String.prototype.repeat=function(c){var st=String(this),n=c|0,o="";for(var i=0;i<n;i++)o+=st;return o;};}' +
+                  'if(typeof String.prototype.padStart!=="function"){String.prototype.padStart=function(l,p){var st=String(this),n=l|0;if(st.length>=n)return st;n-=st.length;var pd=p===undefined?" ":String(p);if(!pd.length)return st;while(pd.length<n)pd+=pd;return pd.slice(0,n)+st;};}' +
+                  'if(typeof String.prototype.padEnd!=="function"){String.prototype.padEnd=function(l,p){var st=String(this),n=l|0;if(st.length>=n)return st;n-=st.length;var pd=p===undefined?" ":String(p);if(!pd.length)return st;while(pd.length<n)pd+=pd;return st+pd.slice(0,n);};}' +
+                  'if(typeof Uint8Array!=="undefined"&&typeof Uint8Array.prototype.slice!=="function"){Uint8Array.prototype.slice=function(s,e){var l=this.length,st=s===undefined?0:(s<0?Math.max(l+s,0):Math.min(s,l)),en=e===undefined?l:(e<0?Math.max(l+e,0):Math.min(e,l)),len=Math.max(0,en-st),r=new Uint8Array(len);for(var i=0;i<len;i++)r[i]=this[st+i];return r;};}' +
+                  'if(typeof String.fromCodePoint!=="function"){String.fromCodePoint=function(){var o="";for(var i=0;i<arguments.length;i++){var cp=Number(arguments[i]);if(cp<=0xFFFF){o+=String.fromCharCode(cp);}else{cp-=0x10000;o+=String.fromCharCode((cp>>10)+0xD800,(cp%0x400)+0xDC00);}}return o;};}' +
                   '})(typeof self!=="undefined"?self:this);\n';
 
                 for (const targetFile of jsTargets) {
@@ -282,6 +314,25 @@ export default defineConfig(() => {
                   }
 
                   if (targetFile === workerPath) {
+                    // CRITICAL for Chrome 30 / dual-Symbol realms (e.g. Array(256).keys(), Map.values()):
+                    // Babel's `_iterableToArray` and `_createForOfIteratorHelper` throw
+                    // "Invalid attempt to spread non-iterable instance" when an iterator object has
+                    // `.next()` but its `[Symbol.iterator]` does not match the current realm's Symbol.
+                    code = code.replace(
+                      /function _iterableToArray\((\w+)\)\{var (\w+)="undefined"!=typeof Symbol&&\1\[Symbol\.iterator\]\|\|\1\["@@iterator"\];if\(Array\.isArray\(\1\)&&\(null==\2\|\|\2===\("undefined"!=typeof Symbol&&\[\]\[Symbol\.iterator\]\)\|\|\2===\[\]\["@@iterator"\]\)\)return \1;if\(null!=\2\)\{for\(var (\w+),(\w+)=\[\],(\w+)=\2\.call\(\1\);!\(\3=\5\.next\(\)\)\.done;\)\4\.push\(\3\.value\);return \4;\}\}/,
+                      'function _iterableToArray($1){if($1==null)return void 0;var $2="undefined"!=typeof Symbol&&$1[Symbol.iterator]||$1["@@iterator"];if(Array.isArray($1)&&(null==$2||$2===("undefined"!=typeof Symbol&&[][Symbol.iterator])||$2===[]["@@iterator"]))return $1;if(null!=$2){for(var $3,$4=[],$5=$2.call($1);!($3=$5.next()).done;)$4.push($3.value);return $4;}if("function"==typeof $1.next){for(var _s,_o=[];!(_s=$1.next()).done;)_o.push(_s.value);return _o;}}'
+                    );
+                    code = code.replace(
+                      /function _createForOfIteratorHelper\((\w+),(\w+)\)\{var (\w+)="undefined"!=typeof Symbol&&\1\[Symbol\.iterator\]\|\|\1\["@@iterator"\];if\(!\3\)\{/,
+                      'function _createForOfIteratorHelper($1,$2){var $3=$1!=null&&("undefined"!=typeof Symbol&&$1[Symbol.iterator]||$1["@@iterator"]);if(!$3&&$1!=null&&"function"==typeof $1.next){$3=function(){return $1;};}if(!$3){'
+                    );
+                    // CRITICAL for Chrome 30: core-js Symbol polyfill returns objects (typeof === "object").
+                    // Return their unique string tag when `_toPrimitive` encounters a Symbol wrapper object
+                    // instead of throwing "@@toPrimitive must return a primitive value."
+                    code = code.replace(
+                      /return (\w+);throw new TypeError\((\w+)\?"@@toPrimitive must return a primitive value\.":"Cannot convert object to primitive value"\);/,
+                      'return $1;if($2&&$1&&"function"==typeof Symbol&&($1.constructor===Symbol||Object.prototype.isPrototypeOf.call(Symbol.prototype,$1)))return String($1);throw new TypeError($2?"@@toPrimitive must return a primitive value.":"Cannot convert object to primitive value");'
+                    );
                     code = workerShim + code;
                   }
 
