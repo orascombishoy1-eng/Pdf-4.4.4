@@ -100,3 +100,28 @@ export function computeSafeCanvasBudget(
 
   return { widthPx: outW, heightPx: outH, effectiveDpi };
 }
+
+/**
+ * Formats a PDF open error while preserving short diagnostic details on legacy KitKat
+ * tablets or for unexpected runtime errors so device-specific failures are never masked.
+ */
+export function formatPdfOpenError(
+  baseMessage: string,
+  err: unknown,
+  includeDetail: boolean
+): string {
+  if (!err || !includeDetail) return baseMessage;
+  const errObj = err as { name?: unknown; message?: unknown };
+  const name = typeof errObj.name === 'string' && errObj.name ? errObj.name : '';
+  const msg =
+    typeof errObj.message === 'string' && errObj.message
+      ? errObj.message
+      : typeof err === 'string'
+        ? err
+        : '';
+  const detail = [name, msg].filter(Boolean).join(': ').trim();
+  if (!detail) return baseMessage;
+  const clipped = detail.length > 220 ? `${detail.slice(0, 217)}...` : detail;
+  return `${baseMessage} [${clipped}]`;
+}
+

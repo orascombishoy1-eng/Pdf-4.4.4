@@ -91,6 +91,7 @@ import {
 import { formatDriveAuthError } from './utils/driveAuthHelpers';
 import { t } from './utils/i18n';
 import { saveBlobToDevice } from './utils/deviceSave';
+import { formatPdfOpenError, isLegacyKitKatEnvironment } from './utils/kitkatCompat';
 
 const DEFAULT_SETTINGS: CropSettings = {
   defaultDpi: 300,
@@ -373,8 +374,8 @@ export default function App() {
           }));
         });
       }
-    } catch {
-      setImportError(t(lang, 'corruptPdfError'));
+    } catch (err) {
+      setImportError(formatPdfOpenError(t(lang, 'corruptPdfError'), err, isLegacyKitKatEnvironment()));
     } finally {
       setIsImporting(false);
     }
@@ -460,8 +461,8 @@ export default function App() {
       setSelectedRowIds(new Set());
       setProposedAutoCrop(null);
       setSaveStatus('saved');
-    } catch {
-      setImportError(t(lang, 'corruptPdfError'));
+    } catch (err) {
+      setImportError(formatPdfOpenError(t(lang, 'corruptPdfError'), err, isLegacyKitKatEnvironment()));
     } finally {
       setIsImporting(false);
     }
@@ -507,7 +508,7 @@ export default function App() {
       await openPdfFromBytes(new Uint8Array(arrayBuf), file.name, 'local');
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
-        setImportError(t(lang, 'corruptPdfError'));
+        setImportError(formatPdfOpenError(t(lang, 'corruptPdfError'), err, isLegacyKitKatEnvironment()));
       }
       setIsImporting(false);
     }
@@ -521,8 +522,8 @@ export default function App() {
     try {
       const bytes = await generateSampleMultiPagePdf();
       await openPdfFromBytes(bytes, 'sample_architectural_spec.pdf', 'sample');
-    } catch {
-      setImportError(t(lang, 'corruptPdfError'));
+    } catch (err) {
+      setImportError(formatPdfOpenError(t(lang, 'corruptPdfError'), err, isLegacyKitKatEnvironment()));
       setIsImporting(false);
     }
   };
@@ -1466,13 +1467,13 @@ export default function App() {
           setImportProgress(25);
           void openPdfFromBytes(bytes, fileName || 'document.pdf', 'local');
         }
-      } catch {
+      } catch (err) {
         const errMsg =
           kind === 'project'
             ? lang === 'ar'
               ? 'ملف المشروع غير صالح'
               : 'Invalid project file'
-            : t(lang, 'corruptPdfError');
+            : formatPdfOpenError(t(lang, 'corruptPdfError'), err, isLegacyKitKatEnvironment());
         setImportError(errMsg);
         setIsImporting(false);
       }

@@ -9,8 +9,8 @@ android {
         // Real target: Android 4.4.2 KitKat (API 19) for MT6582 / ZL10V2 tablets reporting spoofed Android 8.0
         minSdk = 19
         targetSdk = 28
-        versionCode 6
-        versionName "1.0.6-kitkat"
+        versionCode 7
+        versionName "1.0.7-kitkat"
     }
 
     compileOptions {

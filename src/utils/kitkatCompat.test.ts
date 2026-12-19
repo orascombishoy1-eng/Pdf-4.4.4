@@ -106,3 +106,16 @@ test('resolves CSS custom properties and normalizes Level 4 colors for Chrome 30
     'translate(0, 0) rotate(0)'
   );
 });
+
+test('formats PDF open errors with diagnostic detail only when requested', async () => {
+  const { formatPdfOpenError } = await import('./kitkatCompat');
+  const base = 'تعذر فتح ملف PDF';
+  const err = new Error('The browser/environment lacks native support for ReadableStream');
+  assert.equal(formatPdfOpenError(base, err, false), base);
+  assert.equal(
+    formatPdfOpenError(base, err, true),
+    `${base} [Error: The browser/environment lacks native support for ReadableStream]`
+  );
+  assert.equal(formatPdfOpenError(base, null, true), base);
+});
+

@@ -267,23 +267,73 @@ if (typeof Array.prototype.fill !== 'function') {
   });
 }
 
-// TypedArray.prototype.slice (Chrome 45+ / missing on KitKat Chromium 30)
-if (typeof Uint8Array !== 'undefined' && typeof (Uint8Array.prototype as any).slice !== 'function') {
-  Object.defineProperty(Uint8Array.prototype, 'slice', {
-    value: function (start?: number, end?: number) {
-      const len = this.length;
-      const s = start === undefined ? 0 : start < 0 ? Math.max(len + start, 0) : Math.min(start, len);
-      const e = end === undefined ? len : end < 0 ? Math.max(len + end, 0) : Math.min(end, len);
-      const outLen = Math.max(0, e - s);
-      const out = new Uint8Array(outLen);
-      for (let i = 0; i < outLen; i++) {
-        out[i] = this[s + i];
-      }
-      return out;
-    },
-    configurable: true,
-    writable: true,
-  });
+// TypedArray.prototype.fill / slice / at (Chrome 45-92 / missing on KitKat Chromium 30; used by PDF.js)
+const typedArrayConstructors: Array<any> = [
+  g.Int8Array,
+  g.Uint8Array,
+  g.Uint8ClampedArray,
+  g.Int16Array,
+  g.Uint16Array,
+  g.Int32Array,
+  g.Uint32Array,
+  g.Float32Array,
+  g.Float64Array,
+];
+for (let ti = 0; ti < typedArrayConstructors.length; ti++) {
+  const TACtor = typedArrayConstructors[ti];
+  if (typeof TACtor !== 'function' || !TACtor.prototype) continue;
+  if (typeof TACtor.prototype.fill !== 'function') {
+    Object.defineProperty(TACtor.prototype, 'fill', {
+      value: function (value: number, start?: number, end?: number) {
+        const len = this.length >>> 0;
+        const s = (start as number) >> 0;
+        const e = end === undefined ? len : end >> 0;
+        let k = s < 0 ? Math.max(len + s, 0) : Math.min(s, len);
+        const finalIdx = e < 0 ? Math.max(len + e, 0) : Math.min(e, len);
+        while (k < finalIdx) {
+          this[k] = value;
+          k++;
+        }
+        return this;
+      },
+      configurable: true,
+      writable: true,
+      enumerable: false,
+    });
+  }
+  if (typeof TACtor.prototype.at !== 'function') {
+    Object.defineProperty(TACtor.prototype, 'at', {
+      value: function (n: number) {
+        const len = this.length >>> 0;
+        let idx = Math.trunc(n) || 0;
+        if (idx < 0) idx += len;
+        if (idx < 0 || idx >= len) return undefined;
+        return this[idx];
+      },
+      configurable: true,
+      writable: true,
+      enumerable: false,
+    });
+  }
+  if (typeof TACtor.prototype.slice !== 'function') {
+    Object.defineProperty(TACtor.prototype, 'slice', {
+      value: function (start?: number, end?: number) {
+        const len = this.length;
+        const s =
+          start === undefined ? 0 : start < 0 ? Math.max(len + start, 0) : Math.min(start, len);
+        const e = end === undefined ? len : end < 0 ? Math.max(len + end, 0) : Math.min(end, len);
+        const outLen = Math.max(0, e - s);
+        const out = new TACtor(outLen);
+        for (let i = 0; i < outLen; i++) {
+          out[i] = this[s + i];
+        }
+        return out;
+      },
+      configurable: true,
+      writable: true,
+      enumerable: false,
+    });
+  }
 }
 
 // String.prototype.includes / startsWith / endsWith / repeat / padStart / padEnd (Chrome 41-57+)

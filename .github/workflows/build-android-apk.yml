@@ -69,9 +69,13 @@ jobs:
           if (!fs.existsSync(path.join(distDir, 'pdf.worker.min.js'))) {
             throw new Error('Missing classic PDF.js legacy worker dist-kitkat/pdf.worker.min.js');
           }
+          if (!fs.existsSync(path.join(distDir, 'web-streams-polyfill.js'))) {
+            throw new Error('Missing dist-kitkat/web-streams-polyfill.js');
+          }
           const acorn = require('acorn');
           const jsFiles = [
             ...files.filter(f => f.endsWith('.js')).map(f => path.join(assetsDir, f)),
+            path.join(distDir, 'web-streams-polyfill.js'),
             path.join(distDir, 'pdf.worker.min.js'),
           ];
           for (const fullPath of jsFiles) {
@@ -82,6 +86,7 @@ jobs:
           const polyfillFile = files.find(f => f.startsWith('polyfills-legacy-') && f.endsWith('.js'));
           if (!polyfillFile) throw new Error('Missing polyfills-legacy-*.js');
           const polyfillCode = fs.readFileSync(path.join(assetsDir, polyfillFile), 'utf8');
+          const webStreamsCode = fs.readFileSync(path.join(distDir, 'web-streams-polyfill.js'), 'utf8');
           if (polyfillCode.includes('@babel/helpers - typeof')) {
             throw new Error('polyfills-legacy must not contain Babel _typeof helper (breaks core-js Symbol on Chrome 30)');
           }
@@ -112,6 +117,8 @@ jobs:
             'delete this.Symbol; delete this.WeakMap; delete this.Map; delete this.Set;',
             'delete this.Promise; delete this.Proxy; delete this.Reflect; delete this.globalThis;',
             'delete this.URL; delete this.URLSearchParams; delete this.fetch;',
+            'delete this.ReadableStream; delete this.WritableStream; delete this.TransformStream; delete this.queueMicrotask;',
+            'delete Uint8Array.prototype.fill; delete Uint8ClampedArray.prototype.fill; delete Uint8Array.prototype.slice; delete Uint8Array.prototype.at;',
             '(function(OrigRegExp){',
             '  function checkFlags(f){',
             '    if(f===undefined)return undefined;',
@@ -133,10 +140,14 @@ jobs:
           ].join(' ');
           vm.runInContext(c30Setup, ctx);
           vm.runInContext(polyfillCode, ctx, { filename: polyfillFile });
+          vm.runInContext(webStreamsCode, ctx, { filename: 'web-streams-polyfill.js' });
           if (!sandbox.System || typeof sandbox.System.import !== 'function') {
             throw new Error('System.import missing after running polyfills-legacy in Chrome 30 VM sandbox!');
           }
-          console.log('Verified Chrome 30 VM execution (no Symbol/WeakMap/Map/Set/Promise, strict g/i/m RegExp): System.import OK');
+          if (typeof sandbox.ReadableStream !== 'function') {
+            throw new Error('ReadableStream missing after web-streams-polyfill.js on main thread!');
+          }
+          console.log('Verified Chrome 30 VM execution (System.import + ReadableStream OK)');
           const workerCode = fs.readFileSync(path.join(distDir, 'pdf.worker.min.js'), 'utf8');
           if (/\\[pP]\{/.test(workerCode)) {
             throw new Error('pdf.worker.min.js contains unsupported Unicode property escapes!');
@@ -144,22 +155,42 @@ jobs:
           const workerSandbox = {
             console, setTimeout, clearTimeout, setInterval, clearInterval,
             navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 8.0; Note8 Build/KOT49H) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/30.0.0.0 Mobile Safari/537.36' },
-            importScripts: function() { vm.runInContext(polyfillCode, workerCtx, { filename: polyfillFile }); },
+            importScripts: function(url) {
+              if (String(url).includes('web-streams-polyfill')) {
+                vm.runInContext(webStreamsCode, workerCtx, { filename: 'web-streams-polyfill.js' });
+              } else {
+                vm.runInContext(polyfillCode, workerCtx, { filename: polyfillFile });
+              }
+            },
           };
           workerSandbox.self = workerSandbox;
           const workerCtx = vm.createContext(workerSandbox);
-          vm.runInContext(c30Setup + ' delete Array.from; delete Array.prototype.keys; delete Array.prototype.values; delete Array.prototype.entries; delete Array.prototype.includes; delete Array.prototype.find; delete Array.prototype.fill; delete String.prototype.padStart; delete String.prototype.padEnd; delete String.prototype.startsWith; delete String.prototype.endsWith; delete String.prototype.includes; delete Object.assign; delete Object.values; delete Object.entries;', workerCtx);
+          vm.runInContext(c30Setup + ' delete Array.from; delete Array.prototype.keys; delete Array.prototype.values; delete Array.prototype.entries; delete Array.prototype.includes; delete Array.prototype.find; delete Array.prototype.fill; delete Array.prototype.at; delete String.prototype.padStart; delete String.prototype.padEnd; delete String.prototype.startsWith; delete String.prototype.endsWith; delete String.prototype.includes; delete Object.assign; delete Object.values; delete Object.entries;', workerCtx);
           vm.runInContext(workerCode, workerCtx, { filename: 'pdf.worker.min.js' });
           if (!workerSandbox.pdfjsWorker || typeof workerSandbox.pdfjsWorker.WorkerMessageHandler === 'undefined') {
             throw new Error('pdf.worker.min.js failed to export WorkerMessageHandler in Chrome 30 Worker VM!');
           }
-          console.log('Verified pdf.worker.min.js Chrome 30 Worker VM execution (strict RegExp): WorkerMessageHandler OK');
-          // Also verify main-thread fake worker mode (after polyfills-legacy with mismatched Array.prototype.keys)
+          const enumKeys = vm.runInContext('var _ek=[];for(var _k in [])_ek.push(_k);_ek;', workerCtx);
+          if (enumKeys.length > 0) {
+            throw new Error('Enumerable properties leaked onto Array.prototype in Worker VM: ' + enumKeys.join(','));
+          }
+          if (typeof workerSandbox.ReadableStream !== 'function') {
+            throw new Error('ReadableStream missing in Chrome 30 Worker VM!');
+          }
+          if (typeof vm.runInContext('new Uint8ClampedArray(4).fill', workerCtx) !== 'function') {
+            throw new Error('Uint8ClampedArray.prototype.fill missing in Chrome 30 Worker VM!');
+          }
+          console.log('Verified pdf.worker.min.js Chrome 30 Worker VM (ReadableStream + TypedArray.fill + clean Array.prototype OK)');
+          // Also verify main-thread fake worker mode (after polyfills-legacy + web-streams-polyfill)
           vm.runInContext(workerCode, ctx, { filename: 'pdf.worker.min.js' });
           if (!sandbox.pdfjsWorker || typeof sandbox.pdfjsWorker.WorkerMessageHandler === 'undefined') {
             throw new Error('pdf.worker.min.js failed to export WorkerMessageHandler in Chrome 30 main-thread VM!');
           }
-          console.log('Verified pdf.worker.min.js Chrome 30 main-thread VM execution (strict RegExp): WorkerMessageHandler OK');
+          const mainEnumKeys = vm.runInContext('var _mek=[];for(var _mk in [])_mek.push(_mk);_mek;', ctx);
+          if (mainEnumKeys.length > 0) {
+            throw new Error('Enumerable properties leaked onto Array.prototype in main-thread VM: ' + mainEnumKeys.join(','));
+          }
+          console.log('Verified pdf.worker.min.js Chrome 30 main-thread VM (strict RegExp + ReadableStream OK)');
           console.log('Android 4.4.2 KitKat / Chromium 30 compatibility check passed.');
           EOF
 
