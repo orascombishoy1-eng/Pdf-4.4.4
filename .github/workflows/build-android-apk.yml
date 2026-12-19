@@ -43,98 +43,125 @@ jobs:
 
       - name: Verify Chrome 30 / Android 4.4.2 KitKat bundle compatibility
         run: |
-          node -e "
-            const fs = require('fs');
-            const path = require('path');
-            const distDir = 'dist-kitkat';
-            const assetsDir = path.join(distDir, 'assets');
-            const files = fs.readdirSync(assetsDir);
-            const cssFiles = files.filter(f => f.endsWith('.css'));
-            if (cssFiles.length === 0) throw new Error('No CSS file found in dist-kitkat/assets');
-            for (const f of cssFiles) {
-              const css = fs.readFileSync(path.join(assetsDir, f), 'utf8');
-              for (const token of ['@layer', '@property', 'oklch(', 'color-mix(', ':is(', ':where(', 'var(--']) {
-                if (css.includes(token)) {
-                  throw new Error('Incompatible Chrome 30 CSS (' + token + ') detected in ' + f);
-                }
-              }
-              if (/rgba?\(\s*\d+\s+\d+\s+\d+/i.test(css)) {
-                throw new Error('Incompatible CSS Color Level 4 rgb(r g b) detected in ' + f);
+          node <<'EOF'
+          const fs = require('fs');
+          const path = require('path');
+          const distDir = 'dist-kitkat';
+          const assetsDir = path.join(distDir, 'assets');
+          const files = fs.readdirSync(assetsDir);
+          const cssFiles = files.filter(f => f.endsWith('.css'));
+          if (cssFiles.length === 0) throw new Error('No CSS file found in dist-kitkat/assets');
+          for (const f of cssFiles) {
+            const css = fs.readFileSync(path.join(assetsDir, f), 'utf8');
+            for (const token of ['@layer', '@property', 'oklch(', 'color-mix(', ':is(', ':where(', 'var(--']) {
+              if (css.includes(token)) {
+                throw new Error('Incompatible Chrome 30 CSS (' + token + ') detected in ' + f);
               }
             }
-            const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
-            if (html.includes('type=\"module\"')) {
-              throw new Error('dist-kitkat/index.html must not contain type=module scripts');
+            if (/rgba?\(\s*\d+\s+\d+\s+\d+/i.test(css)) {
+              throw new Error('Incompatible CSS Color Level 4 rgb(r g b) detected in ' + f);
             }
-            if (!fs.existsSync(path.join(distDir, 'pdf.worker.min.js'))) {
-              throw new Error('Missing classic PDF.js legacy worker dist-kitkat/pdf.worker.min.js');
-            }
-            const acorn = require('acorn');
-            const jsFiles = [
-              ...files.filter(f => f.endsWith('.js')).map(f => path.join(assetsDir, f)),
-              path.join(distDir, 'pdf.worker.min.js'),
-            ];
-            for (const fullPath of jsFiles) {
-              const code = fs.readFileSync(fullPath, 'utf8');
-              acorn.parse(code, { ecmaVersion: 5, sourceType: 'script' });
-              console.log('Verified STRICT acorn ES5 syntax:', fullPath);
-            }
-            const polyfillFile = files.find(f => f.startsWith('polyfills-legacy-') && f.endsWith('.js'));
-            if (!polyfillFile) throw new Error('Missing polyfills-legacy-*.js');
-            const polyfillCode = fs.readFileSync(path.join(assetsDir, polyfillFile), 'utf8');
-            if (polyfillCode.includes('@babel/helpers - typeof')) {
-              throw new Error('polyfills-legacy must not contain Babel _typeof helper (breaks core-js Symbol on Chrome 30)');
-            }
-            const vm = require('vm');
-            const sandbox = {
-              console, setTimeout, clearTimeout, setInterval, clearInterval,
-              location: { href: 'http://127.0.0.1:43361/index.html', origin: 'http://127.0.0.1:43361', protocol: 'http:', host: '127.0.0.1:43361', pathname: '/index.html', search: '', hash: '' },
-              navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 8.0; Note8 Build/KOT49H) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/30.0.0.0 Mobile Safari/537.36' },
-              document: {
-                baseURI: 'http://127.0.0.1:43361/index.html',
-                head: { appendChild: function(){} },
-                createElement: function(tag){ return { tagName: tag, setAttribute: function(){}, addEventListener: function(){}, appendChild: function(){} }; },
-                createTextNode: function(x){ return { data: x }; },
-                querySelector: function(){ return null; },
-                querySelectorAll: function(){ return []; },
-                getElementsByTagName: function(){ return []; },
-                addEventListener: function(){},
-                readyState: 'loading',
-              },
-              addEventListener: function(){}, removeEventListener: function(){},
-              HTMLElement: function(){}, Element: function(){}, Node: function(){},
-              XMLHttpRequest: function(){}, Event: function(){},
-            };
-            sandbox.window = sandbox; sandbox.self = sandbox;
-            const ctx = vm.createContext(sandbox);
-            vm.runInContext('Object.getOwnPropertySymbols = undefined; delete this.Symbol; delete this.WeakMap; delete this.Map; delete this.Set; delete this.Promise; delete this.Proxy; delete this.Reflect; delete this.globalThis; delete this.URL; delete this.URLSearchParams; delete this.fetch;', ctx);
-            vm.runInContext(polyfillCode, ctx, { filename: polyfillFile });
-            if (!sandbox.System || typeof sandbox.System.import !== 'function') {
-              throw new Error('System.import missing after running polyfills-legacy in Chrome 30 VM sandbox!');
-            }
-            console.log('Verified Chrome 30 VM execution (no Symbol/WeakMap/Map/Set/Promise): System.import OK');
-            const workerCode = fs.readFileSync(path.join(distDir, 'pdf.worker.min.js'), 'utf8');
-            const workerSandbox = {
-              console, setTimeout, clearTimeout, setInterval, clearInterval,
-              navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 8.0; Note8 Build/KOT49H) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/30.0.0.0 Mobile Safari/537.36' },
-              importScripts: function() { vm.runInContext(polyfillCode, workerCtx, { filename: polyfillFile }); },
-            };
-            workerSandbox.self = workerSandbox;
-            const workerCtx = vm.createContext(workerSandbox);
-            vm.runInContext('Object.getOwnPropertySymbols = undefined; delete this.Symbol; delete this.WeakMap; delete this.Map; delete this.Set; delete this.Promise; delete this.Proxy; delete this.Reflect; delete this.globalThis; delete this.URL; delete this.URLSearchParams; delete this.fetch; delete Array.from; delete Array.prototype.keys; delete Array.prototype.values; delete Array.prototype.entries; delete Array.prototype.includes; delete Array.prototype.find; delete Array.prototype.fill; delete String.prototype.padStart; delete String.prototype.padEnd; delete String.prototype.startsWith; delete String.prototype.endsWith; delete String.prototype.includes; delete Object.assign; delete Object.values; delete Object.entries;', workerCtx);
-            vm.runInContext(workerCode, workerCtx, { filename: 'pdf.worker.min.js' });
-            if (!workerSandbox.pdfjsWorker || typeof workerSandbox.pdfjsWorker.WorkerMessageHandler === 'undefined') {
-              throw new Error('pdf.worker.min.js failed to export WorkerMessageHandler in Chrome 30 Worker VM!');
-            }
-            console.log('Verified pdf.worker.min.js Chrome 30 Worker VM execution: WorkerMessageHandler OK');
-            // Also verify main-thread fake worker mode (after polyfills-legacy with mismatched Array.prototype.keys)
-            vm.runInContext(workerCode, ctx, { filename: 'pdf.worker.min.js' });
-            if (!sandbox.pdfjsWorker || typeof sandbox.pdfjsWorker.WorkerMessageHandler === 'undefined') {
-              throw new Error('pdf.worker.min.js failed to export WorkerMessageHandler in Chrome 30 main-thread VM!');
-            }
-            console.log('Verified pdf.worker.min.js Chrome 30 main-thread VM execution: WorkerMessageHandler OK');
-            console.log('Android 4.4.2 KitKat / Chromium 30 compatibility check passed.');
-          "
+          }
+          const html = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+          if (html.includes('type="module"')) {
+            throw new Error('dist-kitkat/index.html must not contain type=module scripts');
+          }
+          if (!fs.existsSync(path.join(distDir, 'pdf.worker.min.js'))) {
+            throw new Error('Missing classic PDF.js legacy worker dist-kitkat/pdf.worker.min.js');
+          }
+          const acorn = require('acorn');
+          const jsFiles = [
+            ...files.filter(f => f.endsWith('.js')).map(f => path.join(assetsDir, f)),
+            path.join(distDir, 'pdf.worker.min.js'),
+          ];
+          for (const fullPath of jsFiles) {
+            const code = fs.readFileSync(fullPath, 'utf8');
+            acorn.parse(code, { ecmaVersion: 5, sourceType: 'script' });
+            console.log('Verified STRICT acorn ES5 syntax:', fullPath);
+          }
+          const polyfillFile = files.find(f => f.startsWith('polyfills-legacy-') && f.endsWith('.js'));
+          if (!polyfillFile) throw new Error('Missing polyfills-legacy-*.js');
+          const polyfillCode = fs.readFileSync(path.join(assetsDir, polyfillFile), 'utf8');
+          if (polyfillCode.includes('@babel/helpers - typeof')) {
+            throw new Error('polyfills-legacy must not contain Babel _typeof helper (breaks core-js Symbol on Chrome 30)');
+          }
+          const vm = require('vm');
+          const sandbox = {
+            console, setTimeout, clearTimeout, setInterval, clearInterval,
+            location: { href: 'http://127.0.0.1:43361/index.html', origin: 'http://127.0.0.1:43361', protocol: 'http:', host: '127.0.0.1:43361', pathname: '/index.html', search: '', hash: '' },
+            navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 8.0; Note8 Build/KOT49H) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/30.0.0.0 Mobile Safari/537.36' },
+            document: {
+              baseURI: 'http://127.0.0.1:43361/index.html',
+              head: { appendChild: function(){} },
+              createElement: function(tag){ return { tagName: tag, setAttribute: function(){}, addEventListener: function(){}, appendChild: function(){} }; },
+              createTextNode: function(x){ return { data: x }; },
+              querySelector: function(){ return null; },
+              querySelectorAll: function(){ return []; },
+              getElementsByTagName: function(){ return []; },
+              addEventListener: function(){},
+              readyState: 'loading',
+            },
+            addEventListener: function(){}, removeEventListener: function(){},
+            HTMLElement: function(){}, Element: function(){}, Node: function(){},
+            XMLHttpRequest: function(){}, Event: function(){},
+          };
+          sandbox.window = sandbox; sandbox.self = sandbox;
+          const ctx = vm.createContext(sandbox);
+          const c30Setup = [
+            'Object.getOwnPropertySymbols = undefined;',
+            'delete this.Symbol; delete this.WeakMap; delete this.Map; delete this.Set;',
+            'delete this.Promise; delete this.Proxy; delete this.Reflect; delete this.globalThis;',
+            'delete this.URL; delete this.URLSearchParams; delete this.fetch;',
+            '(function(OrigRegExp){',
+            '  function checkFlags(f){',
+            '    if(f===undefined)return undefined;',
+            '    var s=String(f);',
+            '    for(var i=0;i<s.length;i++){',
+            '      var ch=s.charAt(i);',
+            '      if(ch!=="g"&&ch!=="i"&&ch!=="m"){throw new SyntaxError("Invalid flags supplied to RegExp constructor \'"+ch+"\'");}',
+            '    }',
+            '    return s;',
+            '  }',
+            '  function Chrome30RegExp(p,f){',
+            '    if(f!==undefined)f=checkFlags(f);',
+            '    return arguments.length>1?new OrigRegExp(p,f):new OrigRegExp(p);',
+            '  }',
+            '  Chrome30RegExp.prototype=OrigRegExp.prototype;',
+            '  Object.defineProperty(Chrome30RegExp.prototype,"constructor",{value:Chrome30RegExp,writable:true,configurable:true});',
+            '  this.RegExp=Chrome30RegExp;',
+            '}).call(this,this.RegExp);',
+          ].join(' ');
+          vm.runInContext(c30Setup, ctx);
+          vm.runInContext(polyfillCode, ctx, { filename: polyfillFile });
+          if (!sandbox.System || typeof sandbox.System.import !== 'function') {
+            throw new Error('System.import missing after running polyfills-legacy in Chrome 30 VM sandbox!');
+          }
+          console.log('Verified Chrome 30 VM execution (no Symbol/WeakMap/Map/Set/Promise, strict g/i/m RegExp): System.import OK');
+          const workerCode = fs.readFileSync(path.join(distDir, 'pdf.worker.min.js'), 'utf8');
+          if (/\\[pP]\{/.test(workerCode)) {
+            throw new Error('pdf.worker.min.js contains unsupported Unicode property escapes!');
+          }
+          const workerSandbox = {
+            console, setTimeout, clearTimeout, setInterval, clearInterval,
+            navigator: { userAgent: 'Mozilla/5.0 (Linux; Android 8.0; Note8 Build/KOT49H) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/30.0.0.0 Mobile Safari/537.36' },
+            importScripts: function() { vm.runInContext(polyfillCode, workerCtx, { filename: polyfillFile }); },
+          };
+          workerSandbox.self = workerSandbox;
+          const workerCtx = vm.createContext(workerSandbox);
+          vm.runInContext(c30Setup + ' delete Array.from; delete Array.prototype.keys; delete Array.prototype.values; delete Array.prototype.entries; delete Array.prototype.includes; delete Array.prototype.find; delete Array.prototype.fill; delete String.prototype.padStart; delete String.prototype.padEnd; delete String.prototype.startsWith; delete String.prototype.endsWith; delete String.prototype.includes; delete Object.assign; delete Object.values; delete Object.entries;', workerCtx);
+          vm.runInContext(workerCode, workerCtx, { filename: 'pdf.worker.min.js' });
+          if (!workerSandbox.pdfjsWorker || typeof workerSandbox.pdfjsWorker.WorkerMessageHandler === 'undefined') {
+            throw new Error('pdf.worker.min.js failed to export WorkerMessageHandler in Chrome 30 Worker VM!');
+          }
+          console.log('Verified pdf.worker.min.js Chrome 30 Worker VM execution (strict RegExp): WorkerMessageHandler OK');
+          // Also verify main-thread fake worker mode (after polyfills-legacy with mismatched Array.prototype.keys)
+          vm.runInContext(workerCode, ctx, { filename: 'pdf.worker.min.js' });
+          if (!sandbox.pdfjsWorker || typeof sandbox.pdfjsWorker.WorkerMessageHandler === 'undefined') {
+            throw new Error('pdf.worker.min.js failed to export WorkerMessageHandler in Chrome 30 main-thread VM!');
+          }
+          console.log('Verified pdf.worker.min.js Chrome 30 main-thread VM execution (strict RegExp): WorkerMessageHandler OK');
+          console.log('Android 4.4.2 KitKat / Chromium 30 compatibility check passed.');
+          EOF
 
       - name: Build KitKat APK (minSdk 19, JAR v1 + v2 signed)
         working-directory: android-kitkat

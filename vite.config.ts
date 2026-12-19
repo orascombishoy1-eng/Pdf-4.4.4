@@ -314,6 +314,60 @@ export default defineConfig(() => {
                   }
 
                   if (targetFile === workerPath) {
+                    // CRITICAL for Chrome 30 / Android 4.4.2 KitKat (V8 3.20):
+                    // Chrome 30 throws `SyntaxError: Invalid flags supplied to RegExp constructor 'u'`
+                    // on `new RegExp(..., "u")` and does not support `\p{...}` Unicode property escapes.
+                    // Expand the 2 PDF.js Unicode property regexes into exact ES5 BMP character classes.
+                    const buildBmpClass = (re: RegExp): string => {
+                      const ranges: Array<[number, number]> = [];
+                      let start = -1;
+                      let prev = -1;
+                      for (let cp = 0; cp <= 0xffff; cp++) {
+                        if (cp >= 0xd800 && cp <= 0xdfff) continue;
+                        if (re.test(String.fromCharCode(cp))) {
+                          if (start === -1) start = cp;
+                          else if (cp !== prev + 1) {
+                            ranges.push([start, prev]);
+                            start = cp;
+                          }
+                          prev = cp;
+                        }
+                      }
+                      if (start !== -1) ranges.push([start, prev]);
+                      return ranges
+                        .map(([a, b]) => {
+                          const ha = `\\\\u${a.toString(16).padStart(4, '0')}`;
+                          if (a === b) return ha;
+                          return `${ha}-\\\\u${b.toString(16).padStart(4, '0')}`;
+                        })
+                        .join('');
+                    };
+
+                    const unicodeCatOrig = 'new RegExp("^(\\\\s)|(\\\\p{Mn})|(\\\\p{Cf})$","u")';
+                    if (code.includes(unicodeCatOrig)) {
+                      const bmpMn = buildBmpClass(/^\p{Mn}$/u);
+                      const bmpCf = buildBmpClass(/^\p{Cf}$/u);
+                      code = code.replace(
+                        unicodeCatOrig,
+                        `new RegExp("^(\\\\s)|([${bmpMn}])|([${bmpCf}])$")`
+                      );
+                    }
+                    const xfaRenameOrig =
+                      'new RegExp("[\\\\p{L}_][\\\\p{L}\\\\d._\\\\p{M}-]*","u")';
+                    if (code.includes(xfaRenameOrig)) {
+                      const bmpL = buildBmpClass(/^\p{L}$/u);
+                      const bmpM = buildBmpClass(/^\p{M}$/u);
+                      code = code.replace(
+                        xfaRenameOrig,
+                        `new RegExp("[${bmpL}_][${bmpL}\\\\d._${bmpM}-]*")`
+                      );
+                    }
+                    if (/\\[pP]\{/.test(code)) {
+                      throw new Error(
+                        'pdf.worker.min.js still contains unsupported \\p{...}/\\P{...} Unicode property escapes for Chrome 30'
+                      );
+                    }
+
                     // CRITICAL for Chrome 30 / dual-Symbol realms (e.g. Array(256).keys(), Map.values()):
                     // Babel's `_iterableToArray` and `_createForOfIteratorHelper` throw
                     // "Invalid attempt to spread non-iterable instance" when an iterator object has
@@ -349,8 +403,33 @@ export default defineConfig(() => {
                     );
                   }
 
-                  // Hard verification gate: throw if ANY non-ES5 syntax remains
+                  // Hard verification gate: throw if ANY non-ES5 syntax or Chrome 30-incompatible regex remains
                   acorn.parse(code, { ecmaVersion: 5, sourceType: 'script' });
+                  const tokens = acorn.tokenizer(code, { ecmaVersion: 5, sourceType: 'script' });
+                  for (
+                    let tok = tokens.getToken();
+                    tok.type.label !== 'eof';
+                    tok = tokens.getToken()
+                  ) {
+                    if (tok.type.label === 'regexp') {
+                      const fl = tok.value.flags || '';
+                      if (/[uysdv]/.test(fl) || /\\[pP]\{/.test(tok.value.pattern)) {
+                        throw new Error(
+                          `Chrome 30-incompatible RegExp literal in ${path.basename(targetFile)}: /${tok.value.pattern}/${fl}`
+                        );
+                      }
+                    }
+                  }
+                  if (
+                    targetFile === workerPath ||
+                    path.basename(targetFile).startsWith('index-legacy-')
+                  ) {
+                    if (/new\s+RegExp\([^;]*,\s*["'][gim]*[uysdv][gimsuydv]*["']\)/.test(code)) {
+                      throw new Error(
+                        `Chrome 30-incompatible new RegExp(..., flags) found in ${path.basename(targetFile)}`
+                      );
+                    }
+                  }
                   fs.writeFileSync(targetFile, code, 'utf8');
                 }
               },
